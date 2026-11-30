@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Cross Stitch Template Maker</title>
+<style>
+:root { --bg:#11151c; --panel:#1a212c; --ink:#e8edf5; --mut:#8b98ab; --line:#2b3543; --acc:#e0567a; --chip:#10161e; }
+* { box-sizing:border-box; }
+body { margin:0; height:100vh; display:grid; grid-template-columns:332px 1fr; background:var(--bg); color:var(--ink);
+  overflow:hidden; font:14px/1.45 ui-sans-serif, system-ui, "Segoe UI", Inter, sans-serif; }
+aside { background:var(--panel); border-right:1px solid var(--line); overflow:auto; padding:18px 18px 40px; }
+h1 { font-size:17px; margin:0; }
+.sub { color:var(--mut); font-size:12px; margin:2px 0 18px; }
+section { margin-bottom:18px; padding-bottom:16px; border-bottom:1px solid var(--line); }
+section:last-of-type { border:0; }
+h2 { font-size:11px; text-transform:uppercase; letter-spacing:.09em; color:var(--mut); margin:0 0 10px; font-weight:650; }
+.row { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:8px 0; }
+.row label { flex:1; }
+.grid2 { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+input[type=number], select { background:var(--chip); border:1px solid var(--line); color:var(--ink); border-radius:8px; padding:6px 8px; font:inherit; width:96px; }
+input[type=color] { width:42px; height:26px; padding:0; border:1px solid var(--line); border-radius:7px; background:var(--chip); }
+input[type=range] { width:100%; accent-color:var(--acc); margin:0 0 10px; }
+input[type=checkbox] { accent-color:var(--acc); width:16px; height:16px; }
+.btns { display:flex; flex-wrap:wrap; gap:7px; }
+button { background:#232c39; color:var(--ink); border:1px solid var(--line); border-radius:8px; padding:7px 11px; font:inherit; cursor:pointer; }
+button:hover { border-color:#48586e; }
+button[aria-pressed=true] { background:var(--acc); border-color:var(--acc); color:#fff; font-weight:600; }
+.dz { border:1px dashed #3b475a; border-radius:10px; padding:12px; text-align:center; color:var(--mut); cursor:pointer; }
+.dz.on { border-color:var(--acc); color:var(--ink); background:#202a38; }
+.hint { color:var(--mut); font-size:11.5px; margin:9px 0 0; }
+.stat { color:var(--mut); font-size:12px; margin:10px 0 0; font-variant-numeric:tabular-nums; }
+main { padding:14px; display:grid; grid-template-rows:1fr 152px; gap:12px; min-width:0; min-height:0; }
+#wrap { position:relative; display:grid; place-items:center; min-height:0; min-width:0; }
+canvas { max-width:100%; max-height:100%; border-radius:10px; box-shadow:0 12px 44px #0007; touch-action:none; }
+canvas.paint { cursor:crosshair; } canvas.move { cursor:grab; } canvas.drag { cursor:grabbing; }
+#legend { display:grid; grid-template-columns:repeat(auto-fill,minmax(132px,1fr)); gap:4px 8px; overflow:auto; padding:10px;
+  background:var(--panel); border:1px solid var(--line); border-radius:10px; align-content:start; }
+.chip { display:flex; align-items:center; gap:7px; padding:3px 8px 3px 5px; border-radius:999px; background:var(--chip);
+  border:1px solid transparent; cursor:pointer; font-size:12px; font-variant-numeric:tabular-nums; overflow:hidden; }
+.chip[aria-pressed=true] { border-color:var(--acc); }
+.sw { width:15px; height:15px; border-radius:5px; box-shadow:inset 0 0 0 1px #ffffff3d; }
+#drop { position:absolute; inset:0; display:none; place-items:center; border-radius:10px; background:#0e141cc7;
+  border:2px dashed var(--acc); font-size:16px; font-weight:600; pointer-events:none; }
+#drop.on { display:grid; }
+@media (max-width:760px) { body { grid-template-columns:1fr; height:auto; overflow:auto; } main { height:85vh; } }
+</style>
+</head>
+<body>
+<aside>
+  <h1>Cross Stitch Template Maker</h1>
+  <p class="sub">Size the grid, drop in a photo, trace it — then ink in the squares.</p>
+
+  <section>
+    <h2>Grid</h2>
+    <div class="grid2">
+      <div class="row"><label for="cols">Squares wide</label><input id="cols" type="number" min="2" max="500" value="56"></div>
+      <div class="row"><label for="rows">Squares high</label><input id="rows" type="number" min="2" max="500" value="56"></div>
+    </div>
+    <div class="row"><label for="rounded">Round grid to circle / oval</label><input id="rounded" type="checkbox"></div>
+    <div class="row"><label for="quarter">¼-stitch precision</label><input id="quarter" type="checkbox"></div>
+    <div class="row"><label for="count">Fabric count (per inch)</label>
+      <select id="count"><option>11</option><option selected>14</option><option>16</option><option>18</option><option>22</option><option>25</option><option>28</option><option>32</option></select></div>
+    <div class="row"><label for="bg">Fabric colour</label><input id="bg" type="color" value="#f5efe1"></div>
+    <p class="stat" id="size"></p>
+  </section>
+
+  <section>
+    <h2>Reference photo</h2>
+    <div class="dz" id="dz">Click or drop an image here</div>
+    <input id="file" type="file" accept="image/*" hidden>
+    <div style="margin-top:10px">
+      <div class="row"><label for="scale">Size <span id="scaleV"></span></label></div>
+      <input id="scale" type="range" min="5" max="1000" value="100">
+      <div class="row"><label for="rot">Rotate <span id="rotV"></span></label></div>
+      <input id="rot" type="range" min="-180" max="180" value="0">
+      <div class="row"><label for="alpha">Opacity <span id="alphaV"></span></label></div>
+      <input id="alpha" type="range" min="0" max="100" value="55">
+    </div>
+    <div class="btns">
+      <button id="fit">Fit</button><button id="fill">Fill</button><button id="centre">Centre</button>
+      <button id="flip">Flip ↔</button><button id="clearImg">Remove</button>
+    </div>
+    <div class="row" style="margin-top:10px"><label for="preview">Preview stitched colours</label><input id="preview" type="checkbox" checked></div>
+    <div class="btns" style="margin-top:6px"><button id="trace">⚡ Auto-trace photo into stitches</button></div>
+    <p class="hint">Press <b>✥ Move photo</b> (or hold <b>Space</b>) and drag to reposition · scroll or <b>+</b>/<b>-</b> to resize · arrow keys nudge.</p>
+  </section>
+
+  <section>
+    <h2>Paint</h2>
+    <div class="btns" style="margin-bottom:10px">
+      <button id="mPaint" aria-pressed="true">✏️ Paint</button>
+      <button id="mMove" aria-pressed="false">✥ Move photo</button>
+    </div>
+    <div class="row"><label for="pick">Stitch colour <span id="pickName" style="color:var(--mut)"></span></label><input id="pick" type="color" value="#e34a4a"></div>
+    <div class="btns"><button id="fillBg">Fill fabric colour</button><button id="wipe">Clear all</button><button id="undo">Undo</button></div>
+    <p class="hint">Click a square to paint it; click the same colour again (or right-drag) to erase. Tap a colour in the key to paint with it.</p>
+  </section>
+
+  <section>
+    <h2>Output</h2>
+    <div class="row"><label for="grid">Show grid lines</label><input id="grid" type="checkbox" checked></div>
+    <div class="row"><label for="numbers">Show colour numbers</label><input id="numbers" type="checkbox"></div>
+    <div class="row"><label for="exp">Export px per square</label>
+      <select id="exp"><option>8</option><option selected>16</option><option>24</option><option>40</option></select></div>
+    <div class="btns"><button id="save">⬇ Download PNG</button></div>
+    <p class="hint">Numbers are approximate DMC-style codes for the nearest colour in the built-in palette.</p>
+  </section>
+</aside>
+
+<main>
+  <div id="wrap"><canvas id="c" width="800" height="800" class="paint"></canvas><div id="drop">Drop image to place</div></div>
+  <div id="legend"></div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id), C = $('c'), X = C.getContext('2d');
+
+const SMIN = .05, SMAX = 10;                   // photo scale limits (shared by slider, keys, Fit/Fill)
+const S = {
+  cols:56, rows:56, rounded:false, quarter:false, count:14, bg:'#f5efe1',
+  grid:true, numbers:false, preview:true, mode:'paint', sel:'#e34a4a',
+  paint:new Map(),                 // "qx,qy" in ¼-square units -> hex
+  undo:[], img:null, ox:0, oy:0, px:0, py:0, scale:1, rot:0, flip:1, alpha:.55,
+};
+
+const bind = (id, fn) => $(id).addEventListener('input', fn);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+/* approximate DMC-style reference palette */
+const PAL = `B5200 f9f1f3|3865 f1eee2|3861 f3e9d9|820 efe1c9|746 e7d8bf|747 dfceb2|3862 d8c5a4|738 cdb694|445 c6a97f|275 c1a176|442 b39466|443 a2865a|420 8f764d|437 78613f|436 6a5537|3790 55442c|N1 dedcd6|N2 b7b5ae|N3 8d8b85|N4 63615c|3799 23201d|951 f0dc6e|952 ecd055|953 d9b735|954 bf9b25|957 a06a19|741 e2762a|740 d15f1f|463 a8471e|462 8c3a1f|335 f2b7a0|3354 e39b85|720 b96a5c|347 cd8183|225 f0a0ae|3607 b55b6e|3801 e26d87|310 e34a4a|666 c91e2e|321 ce2133|815 9b3247|415 8c1a26|811 a83c3c|973 75262b|550 b894c0|210 9a86b0|228 7f6596|552 5c4373|208 47315c|3847 d6e3f0|939 a5c6e0|800 6ba2cb|799 4a80b0|995 365d8f|311 2b4674|993 1f2f4e|988 62ab8f|987 478f76|986 2f6b58|734 d3ddb6|931 8fbd94|909 4f9a62|907 2f7a48|911 245b39|913 17452c|924 9aac6d|922 6f8747|920 4d6230|926 7b936f|928 55704b|640 8a6b52|647 63483a|632 6e4431|3705 8c4f2a|3706 7c4526|3768 59372a|3756 6f4a30|3773 463025`
+  .split('|').map(s => { const [n, h] = s.split(' '), r = parseInt(h.slice(0,2),16), g = parseInt(h.slice(2,4),16), b = parseInt(h.slice(4,6),16);
+    return { n, h:'#' + h, r, g, b, l:.2126*r + .7152*g + .0722*b }; });
+const NAME = new Map(PAL.map(p => [p.h, p.n]));
+const lum = c => .2126 * parseInt(c.slice(1,3),16) + .7152 * parseInt(c.slice(3,5),16) + .0722 * parseInt(c.slice(5,7),16);
+const nCache = new Map();
+function nearest(r, g, b) {                    // memoised on the exact rgb key
+  const k = r << 16 | g << 8 | b;
+  let hit = nCache.get(k);
+  if (!hit) {
+    let d = 1e9;
+    for (const p of PAL) { const e = 2*(p.r-r)**2 + 3*(p.g-g)**2 + 2.4*(p.b-b)**2; if (e < d) d = e, hit = p; }
+    nCache.set(k, hit);
+  }
+  return hit;
+}
+/* every stitch must be a palette colour, or the key/numbers cannot name it */
+const snap = hex => nearest(parseInt(hex.slice(1,3),16), parseInt(hex.slice(3,5),16), parseInt(hex.slice(5,7),16)).h;
+
+/* ---------- geometry (all in "grid space": 1 square = px units) ---------- */
+const q = () => S.quarter ? 2 : 1;             // ¼-units per square
+let L = {};
+function layout() {
+  const dpr = devicePixelRatio || 1, box = $('wrap').getBoundingClientRect(), ratio = S.cols / S.rows;
+  let w = box.width, h = box.height;
+  if (w / h > ratio) w = h * ratio; else h = w / ratio;
+  const cw = Math.max(1, Math.floor(w)), ch = Math.max(1, Math.floor(h));
+  if (C.width !== cw * dpr || C.height !== ch * dpr) { C.width = cw * dpr; C.height = ch * dpr; }
+  C.style.width = cw + 'px'; C.style.height = ch + 'px';
+  const cell = Math.min(cw / S.cols, ch / S.rows);
+  L = { dpr, w:cw, h:ch, cell, gx:(cw - cell * S.cols) / 2, gy:(ch - cell * S.rows) / 2 };
+}
+const inGrid = (x, y) => {                     // x,y in square units
+  if (!S.rounded) return x >= 0 && y >= 0 && x < S.cols && y < S.rows;
+  const a = (x - S.cols / 2) / (S.cols / 2), b = (y - S.rows / 2) / (S.rows / 2);
+  return a * a + b * b <= 1;
+};
+function shape(c, px) {
+  const w = px * S.cols, h = px * S.rows;
+  c.beginPath();
+  if (S.rounded) c.ellipse(w / 2, h / 2, w / 2, h / 2, 0, 0, 7); else c.rect(0, 0, w, h);
+}
+const photo = () => {                          // photo size in square units
+  const iw = S.img.naturalWidth || S.img.width, ih = S.img.naturalHeight || S.img.height;
+  const s = Math.max(S.cols, S.rows) * S.scale, m = Math.max(iw, ih) || 1;
+  return { w:iw * s / m, h:ih * s / m };
+};
+function zoom(mode) {                          // Fit / Fill, honouring rotation and the rounded shape
+  if (!S.img) return;
+  const iw = S.img.naturalWidth || S.img.width, ih = S.img.naturalHeight || S.img.height;
+  if (!iw || !ih) return;
+  const big = Math.max(S.cols, S.rows), m = Math.max(iw, ih), rad = S.rot * Math.PI / 180;
+  const ca = Math.abs(Math.cos(rad)), sa = Math.abs(Math.sin(rad));
+  const bw = (iw * ca + ih * sa) / m, bh = (iw * sa + ih * ca) / m;   // rotated box, per unit of S.scale
+  let s = mode === 'fill' ? Math.max(S.cols / bw, S.rows / bh) : Math.min(S.cols / bw, S.rows / bh);
+  if (S.rounded && mode !== 'fill') s = Math.min(s, 1 / Math.hypot(bw / S.cols, bh / S.rows));   // inscribe it
+  S.scale = clamp(s / big, SMIN, SMAX); S.ox = S.oy = 0; sync(); render();
+}
+
+/* ---------- photo → one palette colour per (¼) square ---------- */
+const off = document.createElement('canvas');
+const oc = off.getContext('2d', { willReadFrequently:true });
+let sig = '', auto = new Map();
+function sample(force) {
+  if (!S.img) return auto = new Map();
+  const n = S.cols * q(), m = S.rows * q();
+  const k = [S.img.src, S.ox.toFixed(2), S.oy.toFixed(2), S.scale.toFixed(3), S.rot, S.flip,
+    S.cols, S.rows, S.rounded, S.quarter].join('|');
+  if (force) sig = '';
+  if (k !== sig) {
+    sig = k; auto = new Map();
+    const iw = S.img.naturalWidth || S.img.width, ih = S.img.naturalHeight || S.img.height;
+    if (iw && ih && n * m <= (force ? 4e6 : 4e5)) {   // live preview stays cheap; an explicit trace samples everything
+      off.width = n; off.height = m;          // (resizing also resets the canvas transform)
+      const p = photo();
+      /* must mirror chart()'s photo transform exactly (both canvases are y-down) or the
+         traced squares drift off the photo the user positioned */
+      oc.translate(n / 2 + S.ox * q(), m / 2 + S.oy * q());
+      oc.rotate(S.rot * Math.PI / 180); oc.scale(S.flip, 1);
+      oc.drawImage(S.img, -p.w * q() / 2, -p.h * q() / 2, p.w * q(), p.h * q());
+      const d = oc.getImageData(0, 0, n, m).data;
+      for (let y = 0, i = 0; y < m; y++) for (let x = 0; x < n; x++, i += 4)
+        if (d[i+3] > 24 && inGrid((x + .5) / q(), (y + .5) / q()))
+          auto.set(x + ',' + y, nearest(d[i], d[i+1], d[i+2]).h);
+    }
+  }
+  return auto;
+}
+
+/* ---------- drawing (shared by screen + PNG export) ---------- */
+function chart(c, px, o = {}) {
+  const sub = px / q(), w = px * S.cols, h = px * S.rows;
+  c.save(); shape(c, px); c.clip();
+  c.fillStyle = S.bg; c.fillRect(0, 0, w, h);
+  if (o.photo && S.img) {
+    c.save(); c.globalAlpha = S.alpha; c.translate(w / 2 + S.ox * px, h / 2 + S.oy * px);
+    c.rotate(S.rot * Math.PI / 180); c.scale(S.flip, 1);
+    const p = photo(); c.drawImage(S.img, -p.w * px / 2, -p.h * px / 2, p.w * px, p.h * px); c.restore();
+    if (S.preview) block(c, sample(), sub, S.paint.size ? .4 : .95);
+  }
+  block(c, S.paint, sub, 1);
+  if (S.grid) lines(c, px, sub, w, h);
+  if (S.numbers && sub >= 7) numbers(c, px, sub);
+  c.restore();
+  shape(c, px); c.strokeStyle = '#1b2430'; c.lineWidth = Math.max(1.5, px * .08); c.stroke();
+}
+const block = (c, map, sub, a) => {
+  if (!map || !map.size) return;
+  c.save(); c.globalAlpha = a;
+  for (const [k, col] of map) { const [x, y] = k.split(','); c.fillStyle = col; c.fillRect(x * sub, y * sub, sub + .5, sub + .5); }
+  c.restore();
+};
+function lines(c, px, sub, w, h) {
+  const sweep = (n, m, step, style, lw, u) => {
+    c.strokeStyle = style; c.lineWidth = lw; c.beginPath();
+    for (let i = 0; i <= n; i += step) { const v = Math.round(i * u) + .5; c.moveTo(v, 0); c.lineTo(v, h); }
+    for (let j = 0; j <= m; j += step) { const v = Math.round(j * u) + .5; c.moveTo(0, v); c.lineTo(w, v); }
+    c.stroke();
+  };
+  if (q() > 1) sweep(S.cols * q(), S.rows * q(), 1, 'rgba(20,25,35,.14)', .6, sub);
+  sweep(S.cols, S.rows, 1, 'rgba(20,25,35,.26)', Math.max(.5, px * .045), px);
+  sweep(S.cols, S.rows, 10, 'rgba(20,25,35,.5)', Math.max(1, px * .09), px);
+}
+function numbers(c, px, sub) {
+  c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.font = `600 ${Math.min(px * .6, 15)}px ui-sans-serif,system-ui,sans-serif`;   // labels sit in whole squares
+  const step = Math.max(S.cols, S.rows) > 120 ? Math.ceil(Math.max(S.cols, S.rows) / 120) : 1;
+  for (const [k, col] of S.paint) {
+    const [x, y] = k.split(',').map(Number);
+    if (x % q() || y % q() || (x / q()) % step || (y / q()) % step) continue;
+    c.fillStyle = lum(col) < 145 ? '#fff' : '#161c24';
+    c.fillText(NAME.get(col) || '?', x * sub + px / 2, y * sub + px / 2);
+  }
+}
+let raf = 0;
+const draw = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; render(); }); };
+function render() {
+  layout();
+  X.setTransform(L.dpr, 0, 0, L.dpr, 0, 0);
+  X.clearRect(0, 0, L.w, L.h);
+  X.save(); X.translate(L.gx, L.gy);
+  chart(X, L.cell, { photo:true });
+  X.restore();
+  const size = n => (n / S.count * 2.54).toFixed(1) + ' cm / ' + (n / S.count).toFixed(1) + '"';
+  $('size').textContent = `${S.cols} × ${S.rows} squares · finished ${size(S.cols)} × ${size(S.rows)}`
+    + (S.rounded ? ' · round' : '') + (S.quarter ? ' · ¼-stitch' : '');
+}
+
+/* ---------- colour key ---------- */
+let lSig = '';
+function legend() {
+  const n = new Map();
+  for (const v of S.paint.values()) n.set(v, (n.get(v) || 0) + 1);
+  const items = [...n].sort((a, b) => b[1] - a[1]);
+  const active = snap(S.sel);
+  const key = items.map(i => i.join(':')).join('|') + '#' + active;
+  if (key === lSig) return;                    // skip the DOM churn at the end of every stroke
+  lSig = key;
+  const box = $('legend');
+  box.textContent = '';
+  if (!items.length) {
+    const s = document.createElement('span');
+    s.className = 'hint'; s.style.margin = '0';
+    s.textContent = 'No stitches yet — paint on the grid or press Auto-trace.';
+    box.append(s); return;
+  }
+  for (const [col, c] of items) {
+    const el = document.createElement('div');
+    el.className = 'chip'; el.setAttribute('aria-pressed', active === col);
+    el.title = 'Paint with ' + (NAME.get(col) || col);
+    const sw = document.createElement('span'); sw.className = 'sw'; sw.style.background = col;
+    const b = document.createElement('b'); b.textContent = NAME.get(col) || col;
+    const ct = document.createElement('span'); ct.style.color = 'var(--mut)'; ct.textContent = c;
+    el.append(sw, b, ct);
+    el.onclick = () => { S.sel = col; $('pick').value = col; name(); legend(); };
+    box.append(el);
+  }
+}
+const name = () => $('pickName').textContent = '· ' + (NAME.get(snap(S.sel)) || '?');
+const all = () => { render(); legend(); };
+
+/* ---------- actions ---------- */
+const push = () => { S.undo.push(new Map(S.paint)); if (S.undo.length > 40) S.undo.shift(); };
+const setMode = m => { S.mode = m; $('mPaint').setAttribute('aria-pressed', m === 'paint'); $('mMove').setAttribute('aria-pressed', m === 'move'); C.className = m; };
+function sync() {
+  const pct = Math.round(S.scale * 100);
+  $('scale').value = clamp(pct, +$('scale').min, +$('scale').max); $('scaleV').textContent = pct + '%';
+  $('rot').value = S.rot; $('rotV').textContent = S.rot + '°';
+  $('alpha').value = Math.round(S.alpha * 100); $('alphaV').textContent = Math.round(S.alpha * 100) + '%';
+}
+let url = '';                                // current object URL — kept alive for as long as the image is on screen
+function load(file) {
+  if (!file || !file.type.startsWith('image/')) return;
+  const img = new Image(), next = URL.createObjectURL(file);
+  img.onload = () => {
+    if (!img.naturalWidth || !img.naturalHeight) { alert('That image has no intrinsic size — resize or rasterise it first.'); URL.revokeObjectURL(next); }
+    else { if (url) URL.revokeObjectURL(url); url = next; S.img = img; S.rot = 0; S.flip = 1; S.ox = S.oy = 0; zoom('fit'); all(); }
+  };
+  img.onerror = () => { alert('Could not read that as an image.'); URL.revokeObjectURL(next); };
+  img.src = next;
+  $('file').value = '';                        // so the same file can be picked again
+}
+function trace() {
+  if (!S.img) return alert('Add a photo first.');
+  const m = sample(true);                      // always re-sample: never hand out the cache
+  if (!m.size) return alert('Nothing to trace under the grid — enlarge the photo, or lower the square count.');
+  push(); S.paint = new Map(m); all();
+}
+const MAXPX = 8192;                            // export stays inside engine canvas ceilings
+function exportPNG() {
+  if (!S.paint.size) return alert('Paint some squares or press Auto-trace first.');
+  const px = Math.max(1, Math.min(+$('exp').value, MAXPX / Math.max(S.cols, S.rows) | 0));
+  const cvs = document.createElement('canvas');
+  cvs.width = Math.round(px * S.cols); cvs.height = Math.round(px * S.rows);
+  chart(cvs.getContext('2d'), px);
+  const finish = u => {
+    const a = document.createElement('a');
+    a.download = `cross-stitch-${S.cols}x${S.rows}${S.rounded ? '-round' : ''}${S.quarter ? '-quarter' : ''}.png`;
+    a.href = u; a.click();
+    if (u.startsWith('blob:')) setTimeout(() => URL.revokeObjectURL(u), 4000);
+  };
+  cvs.toBlob(b => b ? finish(URL.createObjectURL(b)) : finish(cvs.toDataURL('image/png')), 'image/png');
+}
+function* squares() {
+  for (let y = 0; y < S.rows * q(); y++) for (let x = 0; x < S.cols * q(); x++)
+    if (inGrid((x + .5) / q(), (y + .5) / q())) yield x + ',' + y;
+}
+
+/* ---------- controls ---------- */
+const isFile = e => [...(e.dataTransfer?.types || [])].includes('Files');
+const dropOn = on => ['dz', 'drop'].forEach(i => $(i).classList.toggle('on', on));
+$('file').onchange = e => load(e.target.files[0]);
+$('dz').onclick = () => $('file').click();
+document.addEventListener('dragover', e => { if (!isFile(e)) return; e.preventDefault(); dropOn(true); });
+document.addEventListener('dragleave', e => { if (!e.relatedTarget) dropOn(false); });
+document.addEventListener('drop', e => { e.preventDefault(); dropOn(false); load(e.dataTransfer.files[0]); });
+
+const side = () => { $('cols').value = S.cols; $('rows').value = S.rows; };
+/* live resize, but only re-write the box when the user leaves it, so typing stays possible */
+const sizeBind = id => { const el = $(id);
+  el.addEventListener('input', () => { S[id] = clamp(+el.value || 2, 2, 500); all(); });
+  el.addEventListener('change', side);
+};
+sizeBind('cols'); sizeBind('rows');
+bind('rounded', e => { S.rounded = e.target.checked; all(); });
+bind('quarter', e => {
+  const on = e.target.checked;
+  if (on !== S.quarter && S.paint.size) {      // re-map keys so the picture does not jump or shrink
+    push();
+    const m = new Map();
+    for (const [k, v] of S.paint) {
+      const [x, y] = k.split(',').map(Number);
+      if (on) for (const [dx, dy] of [[0,0],[1,0],[0,1],[1,1]]) m.set(x * 2 + dx + ',' + (y * 2 + dy), v);
+      else m.set((x >> 1) + ',' + (y >> 1), v);
+    }
+    S.paint = m;
+  }
+  S.quarter = on; all();
+});
+bind('bg', e => { S.bg = e.target.value; all(); });
+bind('count', e => { S.count = +e.target.value; render(); });
+bind('grid', e => { S.grid = e.target.checked; render(); });
+bind('numbers', e => { S.numbers = e.target.checked; render(); });
+bind('preview', e => { S.preview = e.target.checked; render(); });
+bind('scale', e => { S.scale = +e.target.value / 100; $('scaleV').textContent = e.target.value + '%'; draw(); });
+bind('rot', e => { S.rot = +e.target.value; $('rotV').textContent = e.target.value + '°'; draw(); });
+bind('alpha', e => { S.alpha = +e.target.value / 100; $('alphaV').textContent = e.target.value + '%'; draw(); });
+$('pick').oninput = e => { S.sel = e.target.value; name(); legend(); };
+$('fit').onclick = () => zoom('fit');
+$('fill').onclick = () => zoom('fill');
+$('centre').onclick = () => { S.ox = S.oy = 0; render(); };
+$('flip').onclick = () => { S.flip *= -1; render(); };
+$('clearImg').onclick = () => { S.img = null; sig = ''; if (url) { URL.revokeObjectURL(url); url = ''; } all(); };
+$('trace').onclick = trace;
+$('mPaint').onclick = () => setMode('paint');
+$('mMove').onclick = () => setMode('move');
+$('wipe').onclick = () => { push(); S.paint.clear(); all(); };
+$('undo').onclick = () => { const u = S.undo.pop(); if (u) { S.paint = u; all(); } };
+$('fillBg').onclick = () => { push(); const c = snap(S.bg); for (const k of squares()) S.paint.set(k, c); all(); };
+$('save').onclick = exportPNG;
+
+let space = false, wasMove = false;
+addEventListener('keydown', e => {
+  if (e.target.closest?.('input,select,textarea,button')) return;
+  if (e.key === ' ') { if (!space) wasMove = S.mode === 'move'; space = true; setMode('move'); e.preventDefault(); return; }
+  const s = e.shiftKey ? 10 : 1;
+  const d = { ArrowLeft:[-s,0], ArrowRight:[s,0], ArrowUp:[0,-s], ArrowDown:[0,s] }[e.key];
+  if (d) { S.ox += d[0]; S.oy += d[1]; draw(); e.preventDefault(); }
+  else if (e.key === '=' || e.key === '+') { S.scale = clamp(S.scale * 1.06, SMIN, SMAX); sync(); draw(); e.preventDefault(); }
+  else if (e.key === '-') { S.scale = clamp(S.scale / 1.06, SMIN, SMAX); sync(); draw(); e.preventDefault(); }
+});
+const spaceOff = () => { if (!space) return; space = false; setMode(wasMove ? 'move' : 'paint'); };
+addEventListener('keyup', e => { if (e.key === ' ') spaceOff(); });
+addEventListener('blur', spaceOff);
+
+/* ---------- canvas: paint squares, or drag / zoom the photo ---------- */
+let act = null;
+const at = e => { const r = C.getBoundingClientRect(); return { x:(e.clientX - r.left - L.gx) / L.cell, y:(e.clientY - r.top - L.gy) / L.cell }; };
+const wantMove = e => S.mode === 'move' || e.button === 1 || !!(e.buttons & 4);
+C.addEventListener('pointerdown', e => {
+  C.setPointerCapture(e.pointerId);
+  const p = at(e);
+  if (wantMove(e)) { act = { t:'drag', x:p.x, y:p.y, ox:S.ox, oy:S.oy }; C.className = 'drag'; return; }
+  act = { t:'paint', k:null, saved:false, erase:e.button === 2 };
+  S.px = p.x; S.py = p.y;
+  paint(p.x, p.y, act.erase);
+});
+C.addEventListener('pointermove', e => {
+  if (!act) return;
+  const p = at(e);
+  if (act.t === 'drag') { S.ox = act.ox + p.x - act.x; S.oy = act.oy + p.y - act.y; draw(); return; }
+  const n = q(), d = Math.max(Math.abs(Math.floor(p.x * n) - Math.floor(S.px * n)), Math.abs(Math.floor(p.y * n) - Math.floor(S.py * n)), 1);
+  for (let i = 1; i <= d; i++) paint(S.px + (p.x - S.px) * i / d, S.py + (p.y - S.py) * i / d, act.erase);
+  S.px = p.x; S.py = p.y;
+});
+const end = () => { if (act && act.t === 'paint' && act.saved) legend(); act = null; C.className = S.mode; };
+C.addEventListener('pointerup', end); C.addEventListener('pointercancel', end);
+C.addEventListener('contextmenu', e => e.preventDefault());
+C.addEventListener('wheel', e => { e.preventDefault();
+  S.scale = clamp(S.scale * (e.deltaY < 0 ? 1.08 : 1 / 1.08), SMIN, SMAX); sync(); draw(); }, { passive:false });
+
+function paint(x, y, erase) {
+  if (!act) return;
+  const n = q(), qx = Math.floor(x * n), qy = Math.floor(y * n);
+  if (qx < 0 || qy < 0 || qx >= S.cols * n || qy >= S.rows * n || !inGrid((qx + .5) / n, (qy + .5) / n)) return;
+  const k = qx + ',' + qy;
+  if (act.k === k) return;
+  act.k = k;
+  if (!act.saved) { push(); act.saved = true; }
+  const cur = S.paint.get(k), want = S.sel && snap(S.sel);   // compare against the snapped colour, so clicking again erases
+  if (erase || (cur && cur === want)) S.paint.delete(k); else if (want) S.paint.set(k, want);
+  draw();
+}
+
+new ResizeObserver(() => all()).observe($('wrap'));
+sync(); name(); all();
+</script>
+</body>
+</html>
