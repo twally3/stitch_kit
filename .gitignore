@@ -1,2 +1,6 @@
 .DS_Store
 .chat_agents/**
+
+# Dev-only icon generator (see tools/icon_gen); icons/*.png are committed, the build is not.
+/target
+Cargo.lock

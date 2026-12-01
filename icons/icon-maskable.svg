@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Cross stitch app icon">
+	<!-- Maskable companion to icons/icon.svg: the background has to bleed to every edge, and the mark has to
+	     stay inside the central 80% safe circle, so the cross is smaller here than in the plain icon. -->
+	<rect width="512" height="512" fill="#11151c"/>
+	<g stroke="#e0567a" stroke-width="72" stroke-linecap="round">
+		<path d="M160 160 352 352"/>
+		<path d="M352 160 160 352"/>
+	</g>
+</svg>

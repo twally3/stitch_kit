@@ -2,12 +2,27 @@
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>Cross Stitch Template Maker</title>
+<meta name="description" content="Size a fabric grid, drop in a photo, auto-trace it into stitches and snap every square to a real DMC thread — entirely on your own device, and working offline once installed." />
+<meta name="color-scheme" content="dark" />
+<meta name="theme-color" content="#11151c" />
+<link rel="manifest" href="manifest.json" />
+<link rel="icon" href="icons/icon.svg" sizes="any" type="image/svg+xml" />
+<link rel="icon" href="icons/favicon-32.png" sizes="32x32" type="image/png" />
+<!-- Safari renders the home-screen / Dock icon from a raster: pointed at an SVG it silently falls back to
+     a screenshot of the page, which is why an SVG-only set looked fine in Chrome and blank in Safari.
+     The PNGs are generated, not designed separately — see tools/icon_gen. -->
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png" sizes="180x180" />
+<link rel="mask-icon" href="icons/pin.svg" color="#e0567a" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="Stitch Kit" />
 <style>
 :root { --bg:#11151c; --panel:#1a212c; --ink:#e8edf5; --mut:#8b98ab; --line:#2b3543; --acc:#e0567a; --chip:#10161e; }
 * { box-sizing:border-box; }
-body { margin:0; height:100vh; display:grid; grid-template-columns:332px 1fr; background:var(--bg); color:var(--ink);
+body { margin:0; height:100vh; height:100dvh; display:grid; grid-template-columns:332px 1fr; background:var(--bg); color:var(--ink);
   overflow:hidden; font:14px/1.45 ui-sans-serif, system-ui, "Segoe UI", Inter, sans-serif; }
 aside { background:var(--panel); border-right:1px solid var(--line); overflow:auto; padding:18px 18px 40px; }
 h1 { font-size:17px; margin:0; }
@@ -43,6 +58,18 @@ canvas.paint { cursor:crosshair; } canvas.move { cursor:grab; } canvas.drag { cu
 #drop { position:absolute; inset:0; display:none; place-items:center; border-radius:10px; background:#0e141cc7;
   border:2px dashed var(--acc); font-size:16px; font-weight:600; pointer-events:none; }
 #drop.on { display:grid; }
+/* An installed (standalone) window has no browser chrome, so the app must supply its own edge spacing —
+   including the notch / home-bar insets that viewport-fit=cover deliberately exposes. */
+@media (display-mode:standalone) {
+  body { padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+}
+/* One toast for both install ("Add to home screen") and updates ("Reload"), so nothing ever overlaps. */
+#bar { position:fixed; z-index:5; left:50%; bottom:calc(14px + env(safe-area-inset-bottom)); transform:translate(-50%,18px);
+  display:flex; align-items:center; gap:10px; max-width:min(92vw,560px); padding:9px 12px; opacity:0; pointer-events:none;
+  background:#202934; border:1px solid var(--line); border-radius:12px; box-shadow:0 12px 44px #0009; transition:.2s ease; }
+#bar.on { opacity:1; transform:translate(-50%,0); pointer-events:auto; }
+#bar p { margin:0; font-size:12.5px; }
+#bar .go { white-space:nowrap; }
 @media (max-width:760px) { body { grid-template-columns:1fr; height:auto; overflow:auto; } main { height:85vh; } }
 </style>
 </head>
@@ -113,6 +140,8 @@ canvas.paint { cursor:crosshair; } canvas.move { cursor:grab; } canvas.drag { cu
   <div id="legend"></div>
 </main>
 
+<div id="bar" role="status" aria-live="polite"><p id="barMsg"></p><button id="barGo" class="go"></button><button id="barX">Later</button></div>
+
 <script>
 const $ = id => document.getElementById(id), C = $('c'), X = C.getContext('2d');
 
@@ -126,6 +155,10 @@ const S = {
 
 const bind = (id, fn) => $(id).addEventListener('input', fn);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+/* Set by the PWA layer further down to arm the local autosave. Declared here, and called with ?., so the
+   editor's own render paths never depend on storage having loaded (or existing). */
+let markDirty = null;
 
 /* ---- DMC thread names, keyed by chart code. Tooltip only, never colour data: DMC has reused and
    renamed a few names over the years, so the number is the truth and this is just a convenience label. ---- */
@@ -300,6 +333,10 @@ function numbers(c, px, sub) {
 let raf = 0;
 const draw = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; render(); }); };
 function render() {
+  /* Autosave hangs off the shared re-paint, because that is the one path every change goes through:
+     painting, Fit/Fill/Flip/arrow-nudge and the grid/number/count toggles all arrive here, while the
+     legend-only changes come through all() → render(). draw() coalesces into render() too. */
+  markDirty?.();
   layout();
   X.setTransform(L.dpr, 0, 0, L.dpr, 0, 0);
   X.clearRect(0, 0, L.w, L.h);
@@ -501,6 +538,211 @@ function paint(x, y, erase) {
 
 new ResizeObserver(() => all()).observe($('wrap'));
 sync(); name(); all();
+
+/* ============================ PWA plumbing ============================
+   Everything below is app-agnostic glue: keep the installed/offline shell up to date, offer to install,
+   and keep the chart in IndexedDB so a reload (or a phone killing the app to reclaim memory) does not
+   throw away work. All of it is best-effort — nothing here is required for the editor to run. */
+
+/* ---------- one toast, reused for install and updates, so they can never overlap ---------- */
+const bar = $('bar'), barMsg = $('barMsg'), barGo = $('barGo'), barX = $('barX');
+let barTimer = 0;
+function toast(msg, action, fn) {
+  clearTimeout(barTimer);
+  barMsg.textContent = msg;
+  barX.onclick = () => bar.classList.remove('on');       /* always dismissible, action or not */
+  barGo.hidden = !action;
+  if (action) {
+    barGo.textContent = action;
+    barGo.onclick = () => { bar.classList.remove('on'); fn && fn(); };
+  } else {                                               /* a status note should not sit there forever */
+    barTimer = setTimeout(() => bar.classList.remove('on'), 9000);
+  }
+  bar.classList.add('on');
+}
+/* iOS Safari has no beforeinstallprompt, and it reports its own home-screen state through
+   navigator.standalone rather than display-mode, so check both. */
+const installed = () => matchMedia('(display-mode:standalone)').matches || navigator.standalone === true;
+
+/* ---------- IndexedDB, so the chart can outlive the tab ---------- */
+const K_SET = 'set', K_PHOTO = 'photo';
+let dbp = null;
+const db = () => dbp || (dbp = new Promise(ok => {
+  const r = indexedDB.open('stitch-kit', 1);
+  r.onupgradeneeded = () => r.result.createObjectStore('kv');
+  r.onsuccess = () => ok(r.result);
+  r.onerror = r.onblocked = () => ok(null);
+}).catch(() => null));                                  /* Safari private mode throws outright */
+const idbPut = async (k, v) => { const d = await db(); if (!d) throw new Error('no local storage');
+  return new Promise((ok, no) => { const t = d.transaction('kv', 'readwrite');
+    t.objectStore('kv').put(v, k); t.oncomplete = ok; t.onerror = () => no(t.error); }); };
+const idbGet = async k => { const d = await db(); if (!d) return null;
+  return new Promise((ok, no) => { const t = d.transaction('kv'); const r = t.objectStore('kv').get(k);
+    t.onerror = () => no(t.error); r.onsuccess = () => ok(r.result === undefined ? null : r.result); }); };
+
+/* A chart is a lot of "x,y -> hex" pairs and they cluster into a handful of colours, so save them
+   grouped rather than as one JSON entry per square — a full chart is ~1 MB instead of ~8 MB. */
+const pack = m => { const g = new Map();
+  for (const [k, v] of m) { const list = g.get(v); if (list) list.push(k); else g.set(v, [k]); }
+  return JSON.stringify([...g].map(([c, ks]) => [c, ks.join(' ')]));
+};
+const unpack = txt => { const m = new Map();
+  for (const [c, ks] of JSON.parse(txt)) for (const k of ks.split(' ')) if (k) m.set(k, c);
+  return m;
+};
+const hexOk = v => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
+
+/* The photo goes back as a canvas copy rather than the original File: the picker clears its own input
+   before we are ever looked at, and re-encoding keeps a tracing-sized copy instead of a 12 MB original.
+   Placement is stored separately in grid units, so the copy behaves identically — the app only ever
+   reads the photo's aspect ratio and its downsampled colours. */
+const encode = (cvs, type) => new Promise(ok => cvs.toBlob(b => ok(b), type, .88));
+const copyPhoto = async () => {
+  const iw = S.img && (S.img.naturalWidth || S.img.width), ih = S.img && (S.img.naturalHeight || S.img.height);
+  if (!iw || !ih) return null;
+  const k = Math.min(1, 2000 / Math.max(iw, ih));                 /* far more than the app ever samples */
+  const cvs = document.createElement('canvas');
+  cvs.width = Math.max(1, Math.round(iw * k)); cvs.height = Math.max(1, Math.round(ih * k));
+  cvs.getContext('2d').drawImage(S.img, 0, 0, cvs.width, cvs.height);
+  /* Safari <17 has no webp encoder and hands back null; PNG is the fallback, not a failure */
+  return await encode(cvs, 'image/webp') || await encode(cvs, 'image/png');
+};
+let photoBlob = null, photoSrc = '';
+const photoFor = async () => {                                     /* re-encode only when the photo changed */
+  if (!S.img) return photoBlob = photoSrc = null;
+  if (S.img.src !== photoSrc) { photoSrc = S.img.src; photoBlob = await copyPhoto(); }
+  return photoBlob;
+};
+
+const snapshot = () => ({
+  cols:S.cols, rows:S.rows, rounded:S.rounded, quarter:S.quarter, count:S.count, bg:S.bg,
+  grid:S.grid, numbers:S.numbers, preview:S.preview, mode:S.mode, sel:S.sel,
+  paint:pack(S.paint),
+  view:{ ox:S.ox, oy:S.oy, scale:S.scale, rot:S.rot, flip:S.flip, alpha:S.alpha },
+});
+
+let dirty = false, timer = 0, busy = Promise.resolve(), last = '', warned = false;
+const recJSON = () => JSON.stringify(snapshot());
+/* The dedupe key has to mention the photo too: clearing it changes nothing about the chart itself, and
+   skipping that "no-op" save would leave the old photo on disk to come back on the next launch. */
+const saveKey = () => recJSON() + '#' + (S.img ? S.img.src : '-');
+/* Writes are chained, so a photo that finishes encoding late cannot land after a newer chart. */
+function saveNow() {
+  clearTimeout(timer);
+  if (!dirty) return busy;
+  dirty = false;
+  const rec = recJSON(), key = saveKey();
+  if (key === last) return busy;                     /* resize, legend churn, no-op edits: save nothing */
+  return busy = busy.then(async () => {
+    try {
+      const pic = await photoFor();                 /* `pic`, not `photo`: photo() is the app's own sizing helper */
+      await idbPut(K_SET, rec);
+      await idbPut(K_PHOTO, pic);
+      last = key;
+    } catch {
+      if (!warned) { warned = true;
+        toast('Your browser would not let the app keep a local copy of this chart, so it will not survive a reload.'); }
+    }
+  });
+}
+/* all() is reached from render() and from the ResizeObserver, so this can fire once per square while
+   dragging: bail while a stroke is in flight and let pointerup do the write. */
+const saveSoon = () => { if (act) return; dirty = true; clearTimeout(timer); timer = setTimeout(saveNow, 700); };
+const markClean = () => { clearTimeout(timer); dirty = false; last = saveKey(); };   /* a restore is not a user edit */
+const flush = () => { dirty = true; saveNow(); };      /* async on purpose: pagehide does not wait for us */
+addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
+addEventListener('pagehide', flush);
+/* the app's own pointerup handler runs first and resets `act`, so the stroke is complete by the time we get here */
+C.addEventListener('pointerup', saveSoon);
+C.addEventListener('pointercancel', saveSoon);
+markDirty = saveSoon;
+
+/* ---------- bring the chart back ---------- */
+async function restore() {
+  let rec = null, pic = null;
+  try { [rec, pic] = await Promise.all([idbGet(K_SET), idbGet(K_PHOTO)]); }
+  catch { rec = pic = null; }
+  if (location.protocol.startsWith('http') && !(await db()))    /* file:// has no IDB and no reason to care */
+    toast('This browser will not let the app keep a local copy, so charts will not survive a reload.');
+  if (!rec) return;
+
+  /* Validate every field: a record left by an older build must not be able to wedge the editor. */
+  for (const k of ['cols', 'rows']) if (Number.isFinite(rec[k])) S[k] = clamp(rec[k], 2, 500);
+  if ([...$('count').options].some(o => +o.value === rec.count)) S.count = rec.count;
+  for (const k of ['rounded', 'quarter', 'grid', 'numbers', 'preview']) if (typeof rec[k] === 'boolean') S[k] = rec[k];
+  if (hexOk(rec.bg)) S.bg = rec.bg;
+  if (hexOk(rec.sel)) S.sel = rec.sel;
+  if (rec.mode === 'move' || rec.mode === 'paint') S.mode = rec.mode;
+  if (typeof rec.paint === 'string') { try { S.paint = unpack(rec.paint); } catch { S.paint = new Map(); } }
+  const v = rec.view || {};
+  const useView = () => {
+    for (const k of ['ox', 'oy']) if (Number.isFinite(v[k])) S[k] = v[k];
+    if (Number.isFinite(v.scale)) S.scale = clamp(v.scale, SMIN, SMAX);
+    if (Number.isFinite(v.rot)) S.rot = clamp(v.rot, -180, 180);
+    if (v.flip === -1) S.flip = -1;
+    if (Number.isFinite(v.alpha)) S.alpha = clamp(v.alpha, 0, 1);
+  };
+
+  $('cols').value = S.cols; $('rows').value = S.rows; $('count').value = String(S.count);
+  for (const k of ['rounded', 'quarter', 'grid', 'numbers', 'preview']) $(k).checked = S[k];
+  $('bg').value = S.bg; $('pick').value = S.sel;
+  setMode(S.mode);
+  name();
+
+  /* Fitting is deliberately skipped: the saved offsets belong to the saved layout, so re-running Fit
+     would slide the photo out from under the traced stitches. */
+  if (pic && (pic.type || '').startsWith('image/')) showSaved(pic, useView);
+  else { useView(); sync(); all(); markClean(); }
+}
+/* like load(), minus the zoom('fit') — restores the placement exactly as it was saved */
+function showSaved(blob, useView) {
+  const img = new Image(), next = URL.createObjectURL(blob);
+  img.onload = () => {
+    if (!img.naturalWidth || !img.naturalHeight) return void URL.revokeObjectURL(next);
+    if (url) URL.revokeObjectURL(url);
+    url = next; photoBlob = blob; photoSrc = img.src; S.img = img;
+    useView();
+    sig = '';                                 /* force a re-sample: this src differs from the empty start */
+    sync(); all(); markClean();
+  };
+  img.onerror = () => URL.revokeObjectURL(next);
+  img.src = next;
+}
+/* The chart is restored as soon as IndexedDB answers — before 'load', which on a slow connection can be
+   much later than the editor is first drawn. */
+restore();
+
+/* ---------- keep the shell fresh, and tell the user when it changed ---------- */
+let reloadDone = false;
+if ('serviceWorker' in navigator) addEventListener('load', () => {
+  /* skipWaiting has to go to the worker that is *waiting*, not to navigator.serviceWorker.controller,
+     which is still the old active one — message the wrong one and the new version never activates. */
+  const offerReload = reg => {
+    toast('A newer version of the app is ready.', 'Reload', () => {
+      reg.waiting?.postMessage('skipWaiting');                    /* → controllerchange → reload */
+      setTimeout(() => { if (!reloadDone) location.reload(); }, 1500);   /* in case that event never lands */
+    });
+  };
+  navigator.serviceWorker.register('sw.js', { scope:'./' }).then(reg => {
+    if (reg.waiting) offerReload(reg);
+    reg.addEventListener('updatefound', () => reg.installing?.addEventListener('statechange', () => {
+      /* only nag if a *previous* worker was already in control — the very first install is not an update */
+      if (reg.installing?.state === 'installed' && navigator.serviceWorker.controller) offerReload(reg);
+    }));
+  }).catch(() => {});                                             /* no SW here (file://, blocked): the app still works */
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (reloadDone) return;
+    reloadDone = true; location.reload();
+  });
+});
+addEventListener('beforeinstallprompt', e => {
+  if (installed()) return;
+  e.preventDefault();
+  toast('Install Cross Stitch Template Maker to use it offline.', 'Install', async () => {
+    e.prompt(); await e.userChoice;                                   /* choice is one-shot; no retry */
+  });
+});
+addEventListener('appinstalled', () => toast('Installed. It now opens from your home screen or app list, with or without a connection.'));
 </script>
 </body>
 </html>

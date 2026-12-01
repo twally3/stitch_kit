@@ -1,0 +1,10 @@
+[package]
+name = "icon-gen"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+# Dev-only tool, kept out of the way of the static site: `cargo test` regenerates icons/.
+[[bin]]
+name = "icon-gen"
+path = "tools/icon_gen/main.rs"

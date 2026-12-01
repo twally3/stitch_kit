@@ -1,0 +1,8 @@
+<!-- Safari pinned-tab mask (macOS). Needs single-colour geometry painted with currentColor, which is
+     why it is its own file rather than a second use of icons/icon.svg. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+	<g fill="currentColor">
+		<rect x="131" y="222" width="250" height="68" rx="34" transform="rotate(45 256 256)"/>
+		<rect x="131" y="222" width="250" height="68" rx="34" transform="rotate(-45 256 256)"/>
+	</g>
+</svg>
