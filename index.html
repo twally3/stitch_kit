@@ -92,9 +92,9 @@ canvas.paint { cursor:crosshair; } canvas.move { cursor:grab; } canvas.drag { cu
       <button id="mPaint" aria-pressed="true">✏️ Paint</button>
       <button id="mMove" aria-pressed="false">✥ Move photo</button>
     </div>
-    <div class="row"><label for="pick">Stitch colour <span id="pickName" style="color:var(--mut)"></span></label><input id="pick" type="color" value="#e34a4a"></div>
+    <div class="row"><label for="pick">Stitch colour <span id="pickName" style="color:var(--mut)"></span></label><input id="pick" type="color" value="#c72b3b"></div>
     <div class="btns"><button id="fillBg">Fill fabric colour</button><button id="wipe">Clear all</button><button id="undo">Undo</button></div>
-    <p class="hint">Click a square to paint it; click the same colour again (or right-drag) to erase. Tap a colour in the key to paint with it.</p>
+    <p class="hint">Click a square to paint it; click the same colour again (or right-drag) to erase. Tap a colour in the key to paint with it. Whatever you pick, stitches snap to the nearest real DMC thread — named next to the picker.</p>
   </section>
 
   <section>
@@ -104,7 +104,7 @@ canvas.paint { cursor:crosshair; } canvas.move { cursor:grab; } canvas.drag { cu
     <div class="row"><label for="exp">Export px per square</label>
       <select id="exp"><option>8</option><option selected>16</option><option>24</option><option>40</option></select></div>
     <div class="btns"><button id="save">⬇ Download PNG</button></div>
-    <p class="hint">Numbers are approximate DMC-style codes for the nearest colour in the built-in palette.</p>
+    <p class="hint">Codes are real DMC Six-strand numbers (all 489) chosen by perceptual distance in CIE L*a*b*. Hover a key swatch to see the thread name and how close the match is.</p>
   </section>
 </aside>
 
@@ -119,7 +119,7 @@ const $ = id => document.getElementById(id), C = $('c'), X = C.getContext('2d');
 const SMIN = .05, SMAX = 10;                   // photo scale limits (shared by slider, keys, Fit/Fill)
 const S = {
   cols:56, rows:56, rounded:false, quarter:false, count:14, bg:'#f5efe1',
-  grid:true, numbers:false, preview:true, mode:'paint', sel:'#e34a4a',
+  grid:true, numbers:false, preview:true, mode:'paint', sel:'#c72b3b',   // #c72b3b = real DMC 321 Red
   paint:new Map(),                 // "qx,qy" in ¼-square units -> hex
   undo:[], img:null, ox:0, oy:0, px:0, py:0, scale:1, rot:0, flip:1, alpha:.55,
 };
@@ -127,25 +127,54 @@ const S = {
 const bind = (id, fn) => $(id).addEventListener('input', fn);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
-/* approximate DMC-style reference palette */
-const PAL = `B5200 f9f1f3|3865 f1eee2|3861 f3e9d9|820 efe1c9|746 e7d8bf|747 dfceb2|3862 d8c5a4|738 cdb694|445 c6a97f|275 c1a176|442 b39466|443 a2865a|420 8f764d|437 78613f|436 6a5537|3790 55442c|N1 dedcd6|N2 b7b5ae|N3 8d8b85|N4 63615c|3799 23201d|951 f0dc6e|952 ecd055|953 d9b735|954 bf9b25|957 a06a19|741 e2762a|740 d15f1f|463 a8471e|462 8c3a1f|335 f2b7a0|3354 e39b85|720 b96a5c|347 cd8183|225 f0a0ae|3607 b55b6e|3801 e26d87|310 e34a4a|666 c91e2e|321 ce2133|815 9b3247|415 8c1a26|811 a83c3c|973 75262b|550 b894c0|210 9a86b0|228 7f6596|552 5c4373|208 47315c|3847 d6e3f0|939 a5c6e0|800 6ba2cb|799 4a80b0|995 365d8f|311 2b4674|993 1f2f4e|988 62ab8f|987 478f76|986 2f6b58|734 d3ddb6|931 8fbd94|909 4f9a62|907 2f7a48|911 245b39|913 17452c|924 9aac6d|922 6f8747|920 4d6230|926 7b936f|928 55704b|640 8a6b52|647 63483a|632 6e4431|3705 8c4f2a|3706 7c4526|3768 59372a|3756 6f4a30|3773 463025`
-  .split('|').map(s => { const [n, h] = s.split(' '), r = parseInt(h.slice(0,2),16), g = parseInt(h.slice(2,4),16), b = parseInt(h.slice(4,6),16);
-    return { n, h:'#' + h, r, g, b, l:.2126*r + .7152*g + .0722*b }; });
+/* ---- DMC thread names, keyed by chart code. Tooltip only, never colour data: DMC has reused and
+   renamed a few names over the years, so the number is the truth and this is just a convenience label. ---- */
+const NAMES = {'01':'White Tin','02':'Tin','03':'Tin Medium','04':'Tin Dark','05':'Driftwood Light','06':'Driftwood Medium Light','07':'Driftwood','08':'Driftwood Dark','09':'Cocoa Very Dark',10:'Tender Green Very Light',11:'Tender Green Light',12:'Tender Green',13:'Nile Green Medium Light',14:'Apple Green Pale',15:'Apple Green',16:'Chartreuse Light',17:'Yellow Plum Light',18:'Yellow Plum',19:'Autumn Gold Medium Light',20:'Shrimp',21:'Alizarin Light',22:'Alizarin',23:'Apple Blossom',24:'White Lavender',25:'Lavender Ultra Light',26:'Lavender Pale',27:'White Violet',28:'Eggplant Medium Light',29:'Eggplant',30:'Blueberry Medium Light',31:'Blueberry',32:'Blueberry Dark',33:'Fuschia',34:'Fuschia Dark',35:'Fuschia Very Dark',150:'Dusty Rose Ultra Very Dark',151:'Dusty Rose Very Light',152:'Shell Pink Medium Light',153:'Violet Very Light',154:'Grape Very Dark',155:'Blue Violet Medium Dark',156:'Blue Violet Medium Light',157:'Cornflower Blue Very Light',158:'Cornflower Blue Very Dark',159:'Blue Gray Light',160:'Blue Gray Medium',161:'Blue Gray',162:'Blue Ultra Very Light',163:'Celadon Green Medium',164:'Forest Green Light',165:'Moss Green Very Light',166:'Moss Green Medium Light',167:'Yellow Beige Very Dark',168:'Pewter Very Light',169:'Pewter Light',208:'Lavender Very Dark',209:'Lavender Dark',210:'Lavender Medium',211:'Lavender Light',221:'Shell Pink Very Dark',223:'Shell Pink Light',224:'Shell Pink Very Light',225:'Shell Pink Ultra Very Light',300:'Mahogany Very Dark',301:'Mahogany Medium',304:'Red Medium',307:'Lemon',309:'Rose Dark',310:'Black',311:'Wedgewood Ultra Very Dark',312:'Baby Blue Very Dark',315:'Antique Mauve Medium Dark',316:'Antique Mauve Medium',317:'Pewter Gray',318:'Steel Gray Light',319:'Pistachio Green Very Dark',320:'Pistachio Green Medium',321:'Red',322:'Baby Blue Dark',326:'Rose Very Dark',327:'Violet Dark',333:'Blue Violet Very Dark',334:'Baby Blue Medium',335:'Rose',336:'Navy Blue',340:'Blue Violet Medium',341:'Blue Violet Light',347:'Salmon Very Dark',349:'Coral Dark',350:'Coral Medium',351:'Coral',352:'Coral Light',353:'Peach',355:'Terra Cotta Dark',356:'Terra Cotta Medium',367:'Pistachio Green Dark',368:'Pistachio Green Light',369:'Pistachio Green Very Light',370:'Mustard Medium',371:'Mustard',372:'Mustard Light',400:'Mahogany Dark',402:'Mahogany Very Light',407:'Desert Sand Medium',413:'Pewter Gray Dark',414:'Steel Gray Dark',415:'Pearl Gray',420:'Hazelnut Brown Dark',422:'Hazelnut Brown Light',433:'Brown Medium',434:'Brown Light',435:'Brown Very Light',436:'Tan',437:'Tan Light',444:'Lemon Dark',445:'Lemon Light',451:'Shell Gray Dark',452:'Shell Gray Medium',453:'Shell Gray Light',469:'Avocado Green',470:'Avocado Green Light',471:'Avocado Green Very Light',472:'Avocado Green Ultra Light',498:'Red Dark',500:'Blue Green Very Dark',501:'Blue Green Dark',502:'Blue Green',503:'Blue Green Medium',504:'Blue Green Very Light',505:'Jade Green',517:'Wedgewood Dark',518:'Wedgewood Light',519:'Sky Blue',520:'Fern Green Dark',522:'Fern Green',523:'Fern Green Light',524:'Fern Green Very Light',535:'Ash Gray Very Light',543:'Beige Brown Ultra Very Light',550:'Violet Very Dark',552:'Violet Medium',553:'Violet',554:'Violet Light',561:'Celadon Green VD',562:'Jade Medium',563:'Jade Light',564:'Jade Very Light',580:'Moss Green Dark',581:'Moss Green',597:'Turquoise',598:'Turquoise Light',600:'Cranberry Very Dark',601:'Cranberry Dark',602:'Cranberry Medium',603:'Cranberry',604:'Cranberry Light',605:'Cranberry Very Light',606:'Orange Red Bright',608:'Burnt Orange Bright',610:'Drab Brown Dark',611:'Drab Brown',612:'Drab Brown Light',613:'Drab Brown Very Light',632:'Desert Sand Ultra Very Dark',640:'Beige Gray Very Dark',642:'Beige Gray Dark',644:'Beige Gray Medium',645:'Beaver Gray Very Dark',646:'Beaver Gray Dark',647:'Beaver Gray Medium',648:'Beaver Gray Light',666:'Bright Red',676:'Old Gold Light',677:'Old Gold Very Light',680:'Old Gold Dark',699:'Green',700:'Green Bright',701:'Green Light',702:'Kelly Green',703:'Chartreuse',704:'Chartreuse Bright',712:'Cream',718:'Plum',720:'Orange Spice Dark',721:'Orange Spice Medium',722:'Orange Spice Light',725:'Topaz Medium Light',726:'Topaz Light',727:'Topaz Very Light',728:'Topaz',729:'Old Gold Medium',730:'Olive Green Very Dark',731:'Olive Green Dark',732:'Olive Green',733:'Olive Green Medium',734:'Olive Green Light',738:'Tan Very Light',739:'Tan Ultra Very Light',740:'Tangerine',741:'Tangerine Medium',742:'Tangerine Light',743:'Yellow Medium',744:'Yellow Pale',745:'Yellow Pale Light',746:'Off White',747:'Peacock Blue Very Light',754:'Peach Light',758:'Terra Cotta Very Light',760:'Salmon',761:'Salmon Light',762:'Pearl Gray Very Light',772:'Yellow Green Very Light',775:'Baby Blue Very Light',776:'Pink Medium',777:'Raspberry Very Dark',778:'Antique Mauve Very Light',779:'Cocoa Dark',780:'Topaz Ultra Very Dark',781:'Topaz Very Dark',782:'Topaz Dark',783:'Topaz Medium',791:'Cornflower Blue Very Dark',792:'Cornflower Blue Dark',793:'Cornflower Blue Medium',794:'Cornflower Blue Light',796:'Royal Blue Dark',797:'Royal Blue',798:'Delft Blue Dark',799:'Delft Blue Medium',800:'Delft Blue Pale',801:'Coffee Brown Dark',803:'Baby Blue Ultra Very Dark',806:'Peacock Blue Dark',807:'Peacock Blue',809:'Delft Blue',813:'Blue Light',814:'Garnet Dark',815:'Garnet Medium',816:'Garnet',817:'Coral Red Very Dark',818:'Baby Pink',819:'Baby Pink Light',820:'Royal Blue Very Dark',822:'Beige Gray Light',823:'Navy Blue Dark',824:'Blue Very Dark',825:'Blue Dark',826:'Blue Medium',827:'Blue Very Light',828:'Sky Blue Very Light',829:'Golden Olive Very Dark',830:'Golden Olive Dark',831:'Golden Olive Medium',832:'Golden Olive',833:'Golden Olive Light',834:'Golden Olive Very Light',838:'Beige Brown Very Dark',839:'Beige Brown Dark',840:'Beige Brown Medium',841:'Beige Brown Light',842:'Beige Brown Very Light',844:'Beaver Gray Ultra Dark',869:'Hazelnut Brown Very Dark',890:'Pistachio Grn Ultra Very Dark',891:'Carnation Dark',892:'Carnation Medium',893:'Carnation Light',894:'Carnation Very Light',895:'Hunter Green Very Dark',898:'Coffee Brown Very Dark',899:'Rose Medium',900:'Burnt Orange Dark',902:'Garnet Very Dark',904:'Parrot Green Very Dark',905:'Parrot Green Dark',906:'Parrot Green Medium',907:'Parrot Green Light',909:'Emerald Green Very Dark',910:'Emerald Green Dark',911:'Emerald Green Medium',912:'Emerald Green Light',913:'Nile Green Medium',915:'Plum Dark',917:'Plum Medium',918:'Red Copper Dark',919:'Red Copper',920:'Copper Medium',921:'Copper',922:'Copper Light',924:'Gray Green Vy Dark',926:'Gray Green Medium',927:'Gray Green Light',928:'Gray Green Very Light',930:'Antique Blue Dark',931:'Antique Blue Medium',932:'Antique Blue Light',934:'Avocado Grn Black',935:'Avocado Green Dark',936:'Avocado Green Very Dark',937:'Avocado Green Medium',938:'Coffee Brown Ultra Dark',939:'Navy Blue Very Dark',943:'Green Bright Medium',945:'Tawny',946:'Burnt Orange Medium',947:'Burnt Orange',948:'Peach Very Light',950:'Desert Sand Light',951:'Tawny Light',954:'Nile Green',955:'Nile Green Light',956:'Geranium',957:'Geranium Pale',958:'Sea Green Dark',959:'Sea Green Medium',961:'Dusty Rose Dark',962:'Dusty Rose Medium',963:'Dusty Rose Ultra Very Light',964:'Sea Green Light',966:'Jade Ultra Very Light',967:'Apricot Very Light',970:'Pumpkin Light',971:'Pumpkin',972:'Canary Deep',973:'Canary Bright',975:'Golden Brown Dark',976:'Golden Brown Medium',977:'Golden Brown Light',986:'Forest Green Very Dark',987:'Forest Green Dark',988:'Forest Green Medium',989:'Forest Green',991:'Aquamarine Dark',992:'Aquamarine Light',993:'Aquamarine Very Light',995:'Electric Blue Dark',996:'Electric Blue Medium',3011:'Khaki Green Dark',3012:'Khaki Green Medium',3013:'Khaki Green Light',3021:'Brown Gray Very Dark',3022:'Brown Gray Medium',3023:'Brown Gray Light',3024:'Brown Gray Very Light',3031:'Mocha Brown Very Dark',3032:'Mocha Brown Medium',3033:'Mocha Brown Very Light',3041:'Antique Violet Medium',3042:'Antique Violet Light',3045:'Yellow Beige Dark',3046:'Yellow Beige Medium',3047:'Yellow Beige Light',3051:'Green Gray Dark',3052:'Green Gray Medium',3053:'Green Gray',3064:'Desert Sand',3072:'Beaver Gray Very Light',3078:'Golden Yellow Very Light',3325:'Baby Blue Light',3326:'Rose Light',3328:'Salmon Dark',3340:'Apricot Medium',3341:'Apricot',3345:'Hunter Green Dark',3346:'Hunter Green',3347:'Yellow Green Medium',3348:'Yellow Green Light',3350:'Dusty Rose Ultra Dark',3354:'Dusty Rose Light',3362:'Pine Green Dark',3363:'Pine Green Medium',3364:'Pine Green',3371:'Black Brown',3607:'Plum Light',3608:'Plum Very Light',3609:'Plum Ultra Light',3685:'Mauve Very Dark',3687:'Mauve',3688:'Mauve Medium',3689:'Mauve Light',3705:'Melon Dark',3706:'Melon Medium',3708:'Melon Light',3712:'Salmon Medium',3713:'Salmon Very Light',3716:'Dusty Rose Medium Very Light',3721:'Shell Pink Dark',3722:'Shell Pink Medium',3726:'Antique Mauve Dark',3727:'Antique Mauve Light',3731:'Dusty Rose Very Dark',3733:'Dusty Rose',3740:'Antique Violet Dark',3743:'Antique Violet Very Light',3746:'Blue Violet Dark',3747:'Blue Violet Very Light',3750:'Antique Blue Very Dark',3752:'Antique Blue Very Light',3753:'Antique Blue Ultra Very Light',3755:'Baby Blue',3756:'Baby Blue Ultra Very Light',3760:'Wedgewood Medium',3761:'Sky Blue Light',3765:'Peacock Blue Very Dark',3766:'Peacock Blue Light',3768:'Gray Green Dark',3770:'Tawny Vy Light',3771:'Terra Cotta Ultra Very Light',3772:'Desert Sand Very Dark',3773:'Desert Sand Dark',3774:'Desert Sand Very Light',3776:'Mahogany Light',3777:'Terra Cotta Very Dark',3778:'Terra Cotta Light',3779:'Rosewood Ultra Very Light',3781:'Mocha Brown Dark',3782:'Mocha Brown Light',3787:'Brown Gray Dark',3790:'Beige Gray Ultra Dark',3799:'Pewter Gray Very Dark',3801:'Melon Very Dark',3802:'Antique Mauve Very Dark',3803:'Mauve Dark',3804:'Cyclamen Pink Dark',3805:'Cyclamen Pink',3806:'Cyclamen Pink Light',3807:'Cornflower Blue',3808:'Turquoise Ultra Very Dark',3809:'Turquoise Vy Dark',3810:'Turquoise Dark',3811:'Turquoise Very Light',3812:'Sea Green Very Dark',3813:'Blue Green Light',3814:'Aquamarine',3815:'Celadon Green Dark',3816:'Celadon Green',3817:'Celadon Green Light',3818:'Emerald Green Ultra Very Dark',3819:'Moss Green Light',3820:'Straw Dark',3821:'Straw',3822:'Straw Light',3823:'Yellow Ultra Pale',3824:'Apricot Light',3825:'Pumpkin Pale',3826:'Golden Brown',3827:'Golden Brown Pale',3828:'Hazelnut Brown',3829:'Old Gold Vy Dark',3830:'Terra Cotta',3831:'Raspberry Dark',3832:'Raspberry Medium',3833:'Raspberry Light',3834:'Grape Dark',3835:'Grape Medium',3836:'Grape Light',3837:'Lavender Ultra Dark',3838:'Lavender Blue Dark',3839:'Lavender Blue Medium',3840:'Lavender Blue Light',3841:'Baby Blue Pale',3842:'Wedgewood Very Dark',3843:'Electric Blue',3844:'Turquoise Bright Dark',3845:'Turquoise Bright Medium',3846:'Turquoise Bright Light',3847:'Teal Green Dark',3848:'Teal Green Medium',3849:'Teal Green Light',3850:'Green Bright Dark',3851:'Green Bright Light',3852:'Straw Very Dark',3853:'Autumn Gold Dark',3854:'Autumn Gold Medium',3855:'Autumn Gold Light',3856:'Mahogany Ultra Very Light',3857:'Rosewood Dark',3858:'Rosewood Medium',3859:'Rosewood Light',3860:'Cocoa',3861:'Cocoa Light',3862:'Mocha Beige Dark',3863:'Mocha Beige Medium',3864:'Mocha Beige Light',3865:'Winter White',3866:'Mocha Brown Ultra Very Light',B5200:'Snow White',Blanc:'White',Ecru:'Ecru'};
+const NAME_OF = n => NAMES[n] || '';
+
+/* Real DMC Six-strand floss: all 489 chart codes with published sRGB values, including the 01-35
+   series and the text codes B5200 / Blanc / Ecru exactly as the card lists them. */
+const PAL = `3713 ffe2e2|761 ffc9c9|760 f5adad|3712 f18787|3328 e36d6d|347 bf2d2d|353 fed7cc|352 fd9c97|351 e96a67|350 e04848|349 d21035|817 bb051f|3708 ffcbd5|3706 ffadbc|3705 ff7992|3801 e74967|666 e31d42|321 c72b3b|304 b71f33|498 a7132b|816 970b23|815 87071f|814 7b001b|894 ffb2bb|893 fc90a2|892 ff798c|891 ff5773|818 ffdfd9|957 fdb5b5|956 ff9191|309 c12041|963 ffd7d7|3716 ffbdbd|962 e68a8a|961 cf7373|3833 ea8699|3832 db556e|3831 b32f48|777 913546|819 ffeeeb|3326 fbadb4|776 fcb0b9|899 f27688|335 ee546e|326 b33b4b|151 f0ced4|3354 e4a6ac|3733 e8879b|3731 da6783|3350 bc4365|150 ab0249|3689 fbbfc2|3688 e7a9ac|3687 c96b70|3803 ab3357|3685 881531|605 ffc0cd|604 ffb0be|603 ffa4be|602 e24874|601 d1286a|600 cd2f63|3806 ff8cae|3805 f3478b|3804 e02876|3609 f4aed5|3608 ea9cc4|3607 c54989|718 9c2462|917 9b1359|915 820043|225 ffdfd5|224 ebb7af|152 e2a099|223 cc847c|3722 bc6c64|3721 a14b51|221 883e43|778 dfb3bb|3727 dba9b2|316 b7737f|3726 9b5b66|315 814952|3802 714149|902 822637|3743 d7cbd3|3042 b79da7|3041 956f7c|3740 785762|3836 ba91aa|3835 946083|3834 72375d|154 572433|211 e3cbe3|210 c39fc3|209 a37ba7|208 835b8b|3837 6c3a6e|327 633666|153 e6ccd9|554 dbb3cb|553 a3638b|552 803a6b|550 5c184e|3747 d3d7ed|341 b7bfdd|156 a3aed1|340 ada7c7|155 9891b6|3746 776b98|333 5c5478|157 bbc3d9|794 8f9cc1|793 707da2|3807 60678c|792 555b7b|158 4c526e|791 464563|3840 b0c0da|3839 7b8eab|3838 5c7294|800 c0ccde|809 94a8c6|799 748eb6|798 466a8e|797 13477d|796 11416d|820 0e365c|162 dbecf5|827 bddded|813 a1c2d7|826 6b9ebf|825 4781a5|824 396987|996 30c2ec|3843 14aad0|995 2696b6|3846 06e3e6|3845 04c4ca|3844 12aeba|159 c7cad7|160 999fb7|161 7880a4|3756 eefcfc|775 d9ebf1|3841 cddfed|3325 b8d2e6|3755 93b4ce|334 739fc1|322 5a8fb8|312 35668b|803 2c597c|336 253b73|823 213063|939 1b2853|3753 dbe2e9|3752 c7d1db|932 a2b5c6|931 6a859e|930 455c71|3750 384c5e|828 c5e8ed|3761 acd8e2|519 7eb1c8|518 4f93a7|3760 3e85a2|517 3b768f|3842 32667c|311 1c5066|747 e5fcfd|3766 99cfd9|807 64abba|806 3d95a5|3765 347f8c|3811 bce3e6|598 90c3cc|597 5ba3b3|3810 488e9a|3809 3f7c85|3808 366970|928 dde3e3|927 bdcbcb|926 98aeae|3768 657f7f|924 566a6a|3849 52b3a4|3848 559392|3847 347d75|964 a9e2d8|959 59c7b4|958 3eb6a1|3812 2f8c84|3851 49b3a1|943 3d9384|3850 378477|993 90c0b4|992 6fae9f|3814 508b7d|991 477b6e|966 b9d7c0|564 a7cdaf|563 8fc098|562 53976a|505 338362|3817 99c3aa|3816 65a57d|163 4d8361|3815 477759|561 2c6a45|504 c4decc|3813 b2d4bd|503 7bac94|502 5b9071|501 396f52|500 044d33|955 a2d6ad|954 88ba91|913 6dab77|912 1b9d6b|911 189065|910 187e56|909 156f49|3818 115a3b|369 d7edcc|368 a6c298|320 69885a|367 617a52|319 205f2e|890 174923|164 c8d8b8|989 8da675|988 738b5b|987 587141|986 405230|772 e4ecd4|3348 ccd9b1|3347 71935c|3346 406a3a|3345 1b5915|895 1b5300|704 9ecf34|703 7bb547|702 47a72f|701 3f8f29|700 07731b|699 056517|907 c7e666|906 7fb335|905 628a28|904 557822|472 d8e498|471 aebf79|470 94ab4f|469 72843c|937 627133|936 4c5826|935 424d21|934 313919|523 abb197|3053 9ca482|3052 889268|3051 5f6648|524 c4cdac|522 969e7e|520 666d4f|3364 83975f|3363 728256|3362 5e6b47|165 eff4a4|3819 e0e868|166 c0c840|581 a7ae38|580 888d33|734 c7c077|733 bcb34c|732 948c36|731 938b37|730 827b30|3013 b9b982|3012 a6a75d|3011 898a58|372 ccb784|371 bfa671|370 b89d64|834 dbbe7f|833 c8ab6c|832 bd9b51|831 aa8f56|830 8d784b|829 7e6b42|613 dcc4aa|612 bc9a78|611 967656|610 796047|3047 e7d6c1|3046 d8bc9a|3045 bc966a|167 a77c49|746 fcfcee|677 f5eccb|422 c69f7b|3828 b78b61|420 a07042|869 835e39|728 e4b468|783 ce9124|782 ae7720|781 a26d20|780 94631a|676 e5ce97|729 d0a53e|680 bc8d0e|3829 a98204|3822 f6dc98|3821 f3ce75|3820 dfb65f|3852 cd9d37|445 fffb8b|307 fded54|973 ffe300|444 ffd600|3078 fdf9cd|727 fff1af|726 fdd755|725 ffc840|972 ffb515|745 ffe9ad|744 ffe793|743 fed376|742 ffbf57|741 ffa32b|740 ff8b00|970 f78b13|971 f67f00|947 ff7b4d|946 eb6307|900 d15807|967 ffded5|3824 fecdc2|3341 fcab98|3340 ff836f|608 fd5d35|606 fa3203|951 ffe2cf|3856 ffd3b5|722 f7976f|721 f27842|720 e55c1f|3825 fdbd96|922 e27323|921 c66218|920 ac5414|919 a64510|918 82340a|3770 ffeee3|945 fbd5bb|402 f7a777|3776 cf7939|301 b35f2b|400 8f430f|300 6f2f00|3823 fffde3|3855 fad396|3854 f2af68|3853 f29746|3827 f7bb77|977 dc9c56|976 c28142|3826 ad7239|975 914f12|948 fee7da|754 f7cbbf|3771 f4bba9|758 eeaa9b|3778 d98978|356 c56a5b|3830 b95544|355 984436|3777 863022|3779 f8cac8|3859 ba8b7c|3858 964a3f|3857 68251a|3774 f3e1d7|950 eed3c4|3064 c48e70|407 bb8161|3773 b67552|3772 a06c50|632 875539|453 d7cecb|452 c0b3ae|451 917b73|3861 a68881|3860 7d5d57|779 624b45|712 fffbef|739 f8e4c8|738 eccc9e|437 e4bb8e|436 cb9051|435 b87748|434 985e33|433 7a451f|801 653919|898 492a13|938 361f0e|3371 1e1108|543 f2e3ce|3864 cbb69c|3863 a4835c|3862 8a6e4e|3031 4b3c2a|B5200 ffffff|Blanc fcfbf8|3865 f9f7f1|Ecru f0eada|822 e7e2d3|644 ddd8cb|642 a49878|640 857b61|3787 625d50|3021 4f4b41|3024 ebeae7|3023 b1aa97|3022 8e9078|535 636458|3033 e3d8cc|3782 d2bca6|3032 b39f8b|3790 7f6a55|3781 6b5743|3866 faf6f0|842 d1baa1|841 b69b7e|840 9a7c5c|839 675541|838 594937|3072 e6e8e8|648 bcb4ac|647 b0a69c|646 877d73|645 6e655c|844 484848|762 ececec|415 d3d3d6|318 ababab|414 8c8c8c|168 d1d1d1|169 848484|317 6c6c6c|413 565656|3799 424242|310 000000|01 e3e3e6|02 d7d7d8|03 b8b8bb|04 aeaeb1|05 e3ccbe|06 dcc6b8|07 8f7b6e|08 6a5046|09 55200e|10 edfed9|11 e2edb5|12 cdd99a|13 bff6e0|14 d0fbb2|15 d1eda4|16 c9c258|17 e5e272|18 d9d56d|19 f7c95f|20 f7af93|21 d79982|22 bc604e|23 ede2ed|24 e0d7ee|25 dad2e9|26 d7cae6|27 f0eef9|28 9086a9|29 674076|30 7d77a5|31 50518d|32 4d2e8a|33 9c599e|34 7d3064|35 46052d`
+  .split('|').map(s => { const [n, x] = s.split(' ');
+    return { n, t:NAME_OF(n), h:'#' + x, r:parseInt(x.slice(0,2),16), g:parseInt(x.slice(2,4),16), b:parseInt(x.slice(4,6),16) }; });
 const NAME = new Map(PAL.map(p => [p.h, p.n]));
+const dmc = hex => { const [p, e] = match(...rgb(hex)); return 'DMC ' + p.n + (p.t ? ' ' + p.t : '') + (e > 3 ? ' (ΔE ' + e.toFixed(1) + ' — not a close match)' : ''); };
 const lum = c => .2126 * parseInt(c.slice(1,3),16) + .7152 * parseInt(c.slice(3,5),16) + .0722 * parseInt(c.slice(5,7),16);
+
+/* ---- match in CIE L*a*b*, not RGB: that is what "nearest thread" actually means ---- */
+const lin = c => { c /= 255; return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4; };
+const ab = c => {                                   /* sRGB -> Lab (D65) */
+  const x = .4124*lin(c.r) + .3576*lin(c.g) + .1805*lin(c.b), y = .2126*lin(c.r) + .7152*lin(c.g) + .0722*lin(c.b),
+        z = .0193*lin(c.r) + .1192*lin(c.g) + .9505*lin(c.b);
+  const f = v => v > .008856 ? Math.cbrt(v) : 7.787 * v + .137938;
+  const [fx, fy, fz] = [f(x/.95047), f(y), f(z/1.08883)];
+  return { L:116*fy - 16, a:500*(fx - fy), b:200*(fy - fz) };
+};
+PAL.forEach(p => { const { L, a, b } = ab(p); p.L = L; p.A = a; p.B = b; });
+PAL.sort((x, y) => x.L - y.L);                      // so nearest() can stop once |ΔL| alone exceeds the best ΔE
 const nCache = new Map();
-function nearest(r, g, b) {                    // memoised on the exact rgb key
-  const k = r << 16 | g << 8 | b;
-  let hit = nCache.get(k);
-  if (!hit) {
-    let d = 1e9;
-    for (const p of PAL) { const e = 2*(p.r-r)**2 + 3*(p.g-g)**2 + 2.4*(p.b-b)**2; if (e < d) d = e, hit = p; }
-    nCache.set(k, hit);
+function match(r, g, b) {                          /* -> [thread, ΔE*ab], memoised on the exact rgb key */
+  r = clamp(r | 0, 0, 255); g = clamp(g | 0, 0, 255); b = clamp(b | 0, 0, 255);   // out-of-range input would make Lab NaN and the early break below would leave no winner
+  const key = r << 16 | g << 8 | b;
+  let hit = nCache.get(key);
+  if (hit === undefined) {
+    const { L, a, b:bb } = ab({ r, g, b });
+    let d = 1e12, p;
+    for (const q of PAL) {
+      const dl = q.L - L; if (dl * dl > d) break;   // PAL is L-sorted, so nothing later can be closer
+      const e = dl*dl + (q.A - a)**2 + (q.B - bb)**2;
+      if (e < d) { d = e; p = q; }
+    }
+    hit = [p, Math.sqrt(d)];
+    if (nCache.size > 200000) nCache.clear();        /* a big auto-trace produces a lot of distinct pixels */
+    nCache.set(key, hit);
   }
   return hit;
 }
-/* every stitch must be a palette colour, or the key/numbers cannot name it */
-const snap = hex => nearest(parseInt(hex.slice(1,3),16), parseInt(hex.slice(3,5),16), parseInt(hex.slice(5,7),16)).h;
+const nearest = (r, g, b) => match(r, g, b)[0];
+/* every stitch must be a real DMC colour, or the key/numbers cannot name it */
+const rgb = hex => [parseInt(hex.slice(1,3),16), parseInt(hex.slice(3,5),16), parseInt(hex.slice(5,7),16)];
+const snap = hex => nearest(...rgb(hex)).h;
 
 /* ---------- geometry (all in "grid space": 1 square = px units) ---------- */
 const q = () => S.quarter ? 2 : 1;             // ¼-units per square
@@ -253,13 +282,19 @@ function lines(c, px, sub, w, h) {
 }
 function numbers(c, px, sub) {
   c.textAlign = 'center'; c.textBaseline = 'middle';
-  c.font = `600 ${Math.min(px * .6, 15)}px ui-sans-serif,system-ui,sans-serif`;   // labels sit in whole squares
   const step = Math.max(S.cols, S.rows) > 120 ? Math.ceil(Math.max(S.cols, S.rows) / 120) : 1;
+  /* labels are real DMC codes, which run to five characters ("B5200"), so the font has to shrink to
+     fit the square — at a fixed size, 4- and 5-digit codes overlap their neighbours on any real chart */
+  c.font = '600 10px ui-sans-serif,system-ui,sans-serif';
+  const cw = c.measureText('88888').width / 5;                 // width of one digit at 10px
   for (const [k, col] of S.paint) {
     const [x, y] = k.split(',').map(Number);
     if (x % q() || y % q() || (x / q()) % step || (y / q()) % step) continue;
+    const t = NAME.get(col) || '?', fs = clamp(px * .9 / (cw * t.length / 10), 4.5, 15);
+    if (cw * t.length * fs / 10 > px * .95) continue;          // still no room — leave the square blank
+    c.font = `600 ${fs}px ui-sans-serif,system-ui,sans-serif`;
     c.fillStyle = lum(col) < 145 ? '#fff' : '#161c24';
-    c.fillText(NAME.get(col) || '?', x * sub + px / 2, y * sub + px / 2);
+    c.fillText(t, x * sub + px / 2, y * sub + px / 2);
   }
 }
 let raf = 0;
@@ -297,7 +332,7 @@ function legend() {
   for (const [col, c] of items) {
     const el = document.createElement('div');
     el.className = 'chip'; el.setAttribute('aria-pressed', active === col);
-    el.title = 'Paint with ' + (NAME.get(col) || col);
+    el.title = 'Paint with ' + dmc(col);
     const sw = document.createElement('span'); sw.className = 'sw'; sw.style.background = col;
     const b = document.createElement('b'); b.textContent = NAME.get(col) || col;
     const ct = document.createElement('span'); ct.style.color = 'var(--mut)'; ct.textContent = c;
@@ -306,7 +341,9 @@ function legend() {
     box.append(el);
   }
 }
-const name = () => $('pickName').textContent = '· ' + (NAME.get(snap(S.sel)) || '?');
+/* dmc() must be handed the RAW colour, not a snapped one — snapping first makes ΔE always ~0 and the
+   "not a close match" warning could never fire */
+const name = () => $('pickName').textContent = '· ' + dmc(S.sel);
 const all = () => { render(); legend(); };
 
 /* ---------- actions ---------- */
